@@ -257,7 +257,7 @@ function partOf(object) {
   for (let o = object; o; o = o.parent) {
     const name = o.name.toLowerCase();
     if (name.startsWith("slab")) return "slab";
-    if (name.startsWith("gut")) return "gut";
+    if (name.startsWith("gut")) return "gut"; 
   }
   return null;
 }
