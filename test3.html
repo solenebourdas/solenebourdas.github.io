@@ -1,267 +1,196 @@
 <!DOCTYPE html>
-<html lang="en"> 
-  <head> 
-    <meta charset="UTF-8"> 
-    <title>Gallery - Solène Bourdas</title> 
-    <link rel="stylesheet" href="css/style.css">
-    <link rel="icon" href="data:,">
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trilobites - Solène Bourdas</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:,">
 
-    <style>
-      @import url('https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300;0,400;1,300&family=DM+Mono:wght@300;400&display=swap');
+  <style>
+    body, body * { font-family: 'Times New Roman', Times, serif; }
+    html, body { margin: 0; padding: 0; height: 100%; background: #000000; }
 
-      .model-container {
-        width: 100%;
-        height: 400px;
-        position: relative;
-        cursor: crosshair;
-        background: #0d0d0d;
-      }
+    main.library {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: none;
+      height: 100vh;
+      height: 100dvh;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
 
-      .viewer-wrapper {
-        max-width: 900px;
-        margin: 2rem auto;
-        border: 1px solid #d8d2c8;
-      }
+    /* ---------- Viewer ---------- */
+    .stage { position: relative; flex: 1; min-height: 0; }
+    .model-container { position: absolute; inset: 0; cursor: grab; }
+    .model-container:active { cursor: grabbing; }
+    .model-container canvas { display: block; }
 
-      .viewer-label {
-        display: flex;
-        align-items: baseline;
-        gap: 1.2rem;
-        padding: 0.75rem 1.2rem;
-        border-bottom: 1px solid #d8d2c8;
-        background: #faf9f6;
-      }
+    .viewer-label {
+      position: absolute;
+      top: 1.2rem; left: 1.5rem; right: 1.5rem;
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 0.4rem 1.2rem;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .viewer-title { font-style: italic; font-size: 1.5rem; color: #f2efe9; }
+    .viewer-subtitle, .viewer-hint { font-size: 0.9rem; font-weight: 300; color: #999; letter-spacing: 0.04em; }
+    .viewer-hint { margin-left: auto; color: #666; }
 
-      .viewer-title {
-        font-family: 'Crimson Pro', serif;
-        font-style: italic;
-        font-size: 1.05rem;
-        color: #1a1a1a;
-        letter-spacing: 0.01em;
-      }
+    .viewer-controls {
+      position: absolute;
+      left: 50%; bottom: 0.8rem;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.2rem;
+      width: max-content;
+      max-width: calc(100% - 2rem);
+      z-index: 5;
+    }
+    .control-group { display: flex; align-items: center; gap: 0.6rem; }
 
-      .viewer-subtitle {
-        font-family: 'DM Mono', monospace;
-        font-size: 0.68rem;
-        font-weight: 300;
-        color: #666;
-        letter-spacing: 0.04em;
-      }
+    .viewer-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 1rem;
+      border: 1px solid #3a3a3a;
+      background: rgba(20, 20, 20, 0.8);
+      font-size: 0.9rem;
+      letter-spacing: 0.06em;
+      color: #ddd;
+      cursor: pointer;
+    }
+    .viewer-btn:hover { border-color: #aaa; }
+    .viewer-btn.off { color: #666; }
+    .btn-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .viewer-btn.off .btn-dot { opacity: 0.25; }
 
-      .viewer-hint {
-        font-family: 'DM Mono', monospace;
-        font-size: 0.62rem;
-        color: #aaa;
-        margin-left: auto;
-        letter-spacing: 0.04em;
-      }
+    .opacity-slider { width: 110px; accent-color: #ddd; cursor: pointer; }
+    .opacity-slider:disabled { opacity: 0.25; cursor: default; }
+    .slider-value { font-size: 0.85rem; color: #888; width: 2.5rem; }
 
-      .viewer-controls {
-        display: flex;
-        gap: 0.75rem;
-        padding: 0.75rem 1.2rem;
-        border-top: 1px solid #d8d2c8;
-        background: #faf9f6;
-        align-items: center;
-        flex-wrap: wrap;
-      }
+    .viewer-status {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      padding: 1rem;
+      text-align: center;
+      background: #000000;
+      z-index: 4;
+      font-size: 0.9rem;
+      color: #777;
+      letter-spacing: 0.08em;
+      transition: opacity 0.4s ease;
+    }
+    .viewer-status.fade-out { opacity: 0; pointer-events: none; }
+    .loading-bar { width: 160px; height: 1px; background: #333; }
+    .loading-fill { height: 100%; width: 0%; background: #e8c547; transition: width 0.3s ease; }
 
-      .viewer-btn {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.4rem 1rem;
-        border: 1px solid #c8c2b8;
-        background: #fff;
-        font-family: 'DM Mono', monospace;
-        font-size: 0.7rem;
-        letter-spacing: 0.06em;
-        color: #333;
-        cursor: pointer;
-        transition: all 0.15s ease;
-      }
+    /* ---------- Gallery ---------- */
+    .gallery { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; }
+    .gallery-track {
+      flex: 1;
+      display: flex;
+      gap: 0.6rem;
+      overflow-x: auto;
+      scroll-behavior: smooth;
+      scroll-snap-type: x proximity;
+      scrollbar-width: none;
+    }
+    .gallery-track::-webkit-scrollbar { display: none; }
 
-      .viewer-btn:hover {
-        background: #1a1a1a;
-        color: #fff;
-        border-color: #1a1a1a;
-      }
+    .gallery-arrow {
+      background: none;
+      border: none;
+      color: #888;
+      font-size: 1.8rem;
+      padding: 0 0.4rem;
+      cursor: pointer;
+    }
+    .gallery-arrow:hover { color: #fff; }
 
-      .viewer-btn.secondary {
-        color: #999;
-        border-color: #ddd;
-      }
+    .thumb {
+      flex: 0 0 110px;
+      scroll-snap-align: start;
+      padding: 0;
+      background: #171717;
+      border: 1px solid transparent;
+      color: #888;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .thumb:first-child { margin-left: auto; }   /* centres the row when it is short */
+    .thumb:last-child { margin-right: auto; }
+    .thumb:hover { border-color: #555; }
+    .thumb.active { border-color: #e88aa8; color: #fff; }
+    .thumb-image {
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-size: cover;
+      background-position: center;
+      font-size: 1.4rem;
+    }
+    .thumb-name { display: block; padding: 0.3rem; }
 
-      .viewer-btn.secondary:hover {
-        background: #1a1a1a;
-        color: #fff;
-        border-color: #1a1a1a;
-      }
+    .library-footer { text-align: center; font-size: 0.75rem; color: #555; padding-bottom: 0.4rem; }
 
-      .btn-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        display: inline-block;
-        transition: opacity 0.2s;
-      }
-
-      .btn-dot.hidden {
-        opacity: 0.25;
-      }
-
-      .btn-dot-body { background: #c0bdb8; }
-
-      .controls-divider {
-        width: 1px;
-        height: 24px;
-        background: #d8d2c8;
-        margin: 0 0.25rem;
-      }
-
-      .slider-group {
-        display: flex;
-        align-items: center;
-        gap: 0.6rem;
-        opacity: 1;
-        transition: opacity 0.2s;
-      }
-
-      .slider-group.disabled {
-        opacity: 0.3;
-        pointer-events: none;
-      }
-
-      .slider-label {
-        font-family: 'DM Mono', monospace;
-        font-size: 0.67rem;
-        color: #888;
-        letter-spacing: 0.05em;
-      }
-
-      .slider-value {
-        font-family: 'DM Mono', monospace;
-        font-size: 0.67rem;
-        color: #888;
-        width: 2.5rem;
-      }
-
-      .opacity-slider {
-        -webkit-appearance: none;
-        appearance: none;
-        width: 100px;
-        height: 1px;
-        background: #c8c2b8;
-        outline: none;
-        cursor: pointer;
-      }
-
-      .opacity-slider::-webkit-slider-thumb {
-        -webkit-appearance: none;
-        appearance: none;
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        background: #1a1a1a;
-        cursor: pointer;
-        transition: background 0.15s;
-      }
-
-      .opacity-slider::-webkit-slider-thumb:hover {
-        background: #a8c5e8;
-      }
-
-      .opacity-slider::-moz-range-thumb {
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        background: #1a1a1a;
-        cursor: pointer;
-        border: none;
-      }
-
-      .viewer-loading {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 1rem;
-        background: #0d0d0d;
-        z-index: 10;
-        font-family: 'DM Mono', monospace;
-        font-size: 0.7rem;
-        color: #555;
-        letter-spacing: 0.08em;
-        transition: opacity 0.6s ease;
-      }
-
-      .viewer-loading.fade-out {
-        opacity: 0;
-        pointer-events: none;
-      }
-
-      .loading-bar {
-        width: 160px;
-        height: 1px;
-        background: #333;
-      }
-
-      .loading-fill {
-        height: 100%;
-        background: #e8c547;
-        width: 0%;
-        transition: width 0.3s ease;
-      }
-    </style>
-  </head>
+    @media (max-width: 600px) {
+      .viewer-hint { display: none; }
+      .gallery-arrow { display: none; }
+    }
+  </style>
+</head>
 
 <body>
 
-<main class="models-page">
-  <div class="viewer-wrapper">
+<main class="library">
+
+  <section class="stage">
+    <div class="model-container" id="viewer"></div>
 
     <div class="viewer-label">
-      <span class="viewer-title">Remiped crustacean</span>
-      <span class="viewer-subtitle">Body (white) · Gut (yellow)</span>
-      <span class="viewer-hint">Drag to rotate · Scroll to zoom</span>
+      <span class="viewer-title" id="title">Trilobite</span>
     </div>
 
-    <div class="model-container" id="viewer">
-      <div class="viewer-loading" id="loading">
-        <div class="loading-bar"><div class="loading-fill" id="loadingFill"></div></div>
-        <span>Loading model…</span>
-      </div>
+    <div class="viewer-status" id="status">
+      <div class="loading-bar"><div class="loading-fill" id="loadingFill"></div></div>
+      <span id="statusText">Loading model…</span>
     </div>
 
     <div class="viewer-controls">
-
-      <!-- Body controls only -->
-      <button class="viewer-btn" id="toggleBodyBtn" onclick="toggleBody()">
-        <span class="btn-dot btn-dot-body" id="bodyDot"></span>
-        Body
-      </button>
-      <div class="slider-group" id="bodySliderGroup">
-        <label class="slider-label">Opacity</label>
-        <input type="range" min="0" max="100" value="100" class="opacity-slider" id="bodySlider" oninput="setBodyOpacity(this.value)">
-        <span class="slider-value" id="bodySliderValue">100%</span>
+      <div class="control-group">
+        <button class="viewer-btn" id="slabBtn"><span class="btn-dot" style="background:#c9c8c4"></span>Slab</button>
+        <input type="range" min="0" max="100" value="100" class="opacity-slider" id="slabSlider" aria-label="Slab opacity">
+        <span class="slider-value" id="slabValue">100%</span>
       </div>
-
-      <div class="controls-divider"></div>
-
-      <!-- Reset -->
-      <button class="viewer-btn secondary" onclick="resetCamera()">
-        Reset view
-      </button>
-
+      <button class="viewer-btn" id="resetBtn">Reset view</button>
     </div>
-  </div>
-</main>
+  </section>
 
-<footer>
-  <p>&copy; 2026 Solène Bourdas</p>
-</footer>
+  <nav class="gallery" aria-label="Specimen gallery">
+    <button class="gallery-arrow" id="prevBtn" aria-label="Scroll left">‹</button>
+    <div class="gallery-track" id="track"></div>
+    <button class="gallery-arrow" id="nextBtn" aria-label="Scroll right">›</button>
+  </nav>
+
+  <footer class="library-footer">&copy; 2026 Solène Bourdas</footer>
+</main>
 
 <script type="importmap">
 {
@@ -275,144 +204,241 @@
 <script type="module">
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-const container = document.getElementById("viewer");
-const loadingEl = document.getElementById("loading");
-const loadingFill = document.getElementById("loadingFill");
+// =====================================================================
+// YOUR SPECIMENS: add one line per specimen.
+// "thumb" is optional; if the picture is missing, a number is shown.
+// =====================================================================
+const SPECIMENS = [
+  { name: "specimen 1", file: "Models/trilobites/specimen_01.glb", thumb: "Models/trilobites/specimen_01.jpg" },
+  { name: "specimen 2", file: "Models/trilobites/specimen_02.glb", thumb: "Models/trilobites/specimen_02.jpg" },
+];
 
-// Scene
+const PARTS = {
+  slab: { color: 0xc9c8c4, meshes: [], visible: true },
+  gut:  { color: 0xe88aa8, meshes: [], visible: true },   // always shown
+};
+
+const $ = id => document.getElementById(id);
+const container = $("viewer");
+
+// ---------- Scene ----------
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0d0d0d);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
 
-// Camera
-const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
-
-// Renderer
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(window.devicePixelRatio);
-renderer.setSize(container.clientWidth, container.clientHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 container.appendChild(renderer.domElement);
 
-// Controls
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
-controls.minDistance = 0.5;
-controls.maxDistance = 50;
 
-// Lights
-const hemiLight = new THREE.HemisphereLight(0xffffff, 0x222222, 1);
-scene.add(hemiLight);
-const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
-dirLight.position.set(5, 8, 5);
-scene.add(dirLight);
-const rimLight = new THREE.DirectionalLight(0x8899cc, 0.4);
-rimLight.position.set(-5, -2, -5);
-scene.add(rimLight);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.4));
+// The key light follows the camera, so no side of the fossil stays in the dark
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+keyLight.position.set(1, 1.5, 2);
+camera.add(keyLight);
+scene.add(camera);
 
-// Mesh groups
-let bodyMeshes = [];
-let bodyVisible = true;
-let defaultCameraPos = new THREE.Vector3();
-let defaultTarget    = new THREE.Vector3();
+// ---------- Loading ----------
+const draco = new DRACOLoader().setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/");
+const loader = new GLTFLoader().setDRACOLoader(draco);
 
-function setOpacity(meshes, opacity) {
-  meshes.forEach(mesh => {
-    mesh.traverse(child => {
-      if (child.isMesh) {
-        child.material.transparent = opacity < 1.0;
-        child.material.opacity = opacity;
-        child.material.needsUpdate = true;
-      }
-    });
+let currentModel = null;
+let currentLoad = 0;     // ignores a slow model if another one was clicked since
+let radius = 1;
+
+// A mesh belongs to a part if it, or one of its parents, has a name starting with "slab" or "gut"
+function partOf(object) {
+  for (let o = object; o; o = o.parent) {
+    const name = o.name.toLowerCase();
+    if (name.startsWith("slab")) return "slab";
+    if (name.startsWith("gut")) return "gut";
+  }
+  return null;
+}
+
+function dispose(model) {
+  model.traverse(child => {
+    if (!child.isMesh) return;
+    child.geometry.dispose();
+    child.material.dispose();
   });
 }
 
-const loader = new GLTFLoader();
-loader.load(
-  "Models/rock.glb",
-  function (gltf) {
-    const model = gltf.scene;
+function showStatus(message, isError) {
+  $("status").classList.remove("fade-out");
+  $("statusText").textContent = message;
+  $("statusText").style.color = isError ? "#e0665a" : "";
+}
 
-    const box = new THREE.Box3().setFromObject(model);
-    const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
-    model.position.sub(center);
+function loadSpecimen(index) {
+  const specimen = SPECIMENS[index];
+  const loadId = ++currentLoad;
 
-    const maxDim = Math.max(size.x, size.y, size.z);
-    camera.position.set(maxDim * 0.5, maxDim * 0.7, maxDim * 0.5);
-    controls.target.set(0, 0, 0);
-    controls.update();
+  $("title").textContent = specimen.name;
+  document.querySelectorAll(".thumb").forEach((t, i) => t.classList.toggle("active", i === index));
+  $("loadingFill").style.width = "0%";
+  showStatus("Loading model…");
 
-    defaultCameraPos.copy(camera.position);
-    defaultTarget.copy(controls.target);
-
-    scene.add(model);
-
-    model.traverse(child => {
-      if (child.isMesh) console.log("Mesh found:", child.name);
-    });
-
-    const body1 = model.getObjectByName("body1");
-    const body2 = model.getObjectByName("body2");
-    if (body1) bodyMeshes.push(body1);
-    if (body2) bodyMeshes.push(body2);
-
-    if (bodyMeshes.length === 0) console.warn("⚠️ No body meshes found.");
-
-    loadingFill.style.width = "100%";
-    setTimeout(() => loadingEl.classList.add("fade-out"), 300);
-  },
-  function (xhr) {
-    if (xhr.lengthComputable) {
-      loadingFill.style.width = (xhr.loaded / xhr.total * 90) + "%";
-    }
-  },
-  function (err) {
-    console.error("Model load error:", err);
-    loadingEl.innerHTML = "<span style='color:#c0392b'>Failed to load model.</span>";
+  if (currentModel) {
+    scene.remove(currentModel);
+    dispose(currentModel);
+    currentModel = null;
   }
-);
+  PARTS.slab.meshes = [];
+  PARTS.gut.meshes = [];
 
-// Body toggle
-window.toggleBody = function () {
-  bodyVisible = !bodyVisible;
-  const slider = document.getElementById("bodySlider");
-  const val = bodyVisible ? slider.value / 100 : 0;
-  setOpacity(bodyMeshes, val);
-  document.getElementById("bodySliderGroup").classList.toggle("disabled", !bodyVisible);
-  document.getElementById("bodyDot").classList.toggle("hidden", !bodyVisible);
-  document.getElementById("toggleBodyBtn").style.color = bodyVisible ? "" : "#aaa";
-};
+  loader.load(
+    specimen.file,
+    gltf => {
+      if (loadId !== currentLoad) { dispose(gltf.scene); return; }
+      const model = gltf.scene;
+      const unnamed = [];
 
-// Body opacity slider
-window.setBodyOpacity = function (value) {
-  document.getElementById("bodySliderValue").textContent = value + "%";
-  if (bodyVisible) setOpacity(bodyMeshes, value / 100);
-};
+      model.traverse(child => {
+        if (!child.isMesh) return;
+        const part = partOf(child);
+        if (!part) unnamed.push(child.name);
+        if (!child.geometry.attributes.normal) child.geometry.computeVertexNormals();
+        // Colours are set here, so you don't need materials in your export
+        child.material = new THREE.MeshStandardMaterial({
+          color: part ? PARTS[part].color : 0x777777,
+          roughness: 0.75,
+          metalness: 0,
+          side: THREE.DoubleSide,
+        });
+        if (part) PARTS[part].meshes.push(child);
+      });
 
-// Reset camera
-window.resetCamera = function () {
-  camera.position.copy(defaultCameraPos);
-  controls.target.copy(defaultTarget);
-  controls.update();
-};
+      const box = new THREE.Box3().setFromObject(model);
+      model.position.sub(box.getCenter(new THREE.Vector3()));
+      radius = box.getSize(new THREE.Vector3()).length() / 2;
 
-// Resize
-window.addEventListener("resize", () => {
-  camera.aspect = container.clientWidth / container.clientHeight;
+      currentModel = model;
+      scene.add(model);
+      applyPart("slab");
+          resetCamera();
+
+      const missing = Object.keys(PARTS).filter(p => PARTS[p].meshes.length === 0);
+      if (missing.length) console.warn(`${specimen.file}: no "${missing.join('", "')}" object found. Other meshes:`, unnamed);
+
+      $("loadingFill").style.width = "100%";
+      $("status").classList.add("fade-out");
+    },
+    xhr => {
+      if (loadId === currentLoad && xhr.lengthComputable) {
+        $("loadingFill").style.width = (xhr.loaded / xhr.total * 90) + "%";
+      }
+    },
+    error => {
+      if (loadId !== currentLoad) return;
+      console.error("Model load error:", error);
+      showStatus("Failed to load " + specimen.file, true);
+    }
+  );
+}
+
+// ---------- Slab controls (the gut is always visible) ----------
+function applyPart(part) {
+  const { meshes, visible } = PARTS[part];
+  const opacity = $(part + "Slider").value / 100;
+
+  $(part + "Value").textContent = $(part + "Slider").value + "%";
+  $(part + "Slider").disabled = !visible;
+  $(part + "Btn").classList.toggle("off", !visible);
+  $(part + "Btn").setAttribute("aria-pressed", visible);
+
+  meshes.forEach(mesh => {
+    const material = mesh.material;
+    mesh.visible = visible && opacity > 0;
+    material.transparent = opacity < 1;
+    material.depthWrite = opacity === 1;   // lets you see the gut through the slab
+    material.opacity = opacity;
+    material.needsUpdate = true;
+  });
+}
+
+$("slabBtn").addEventListener("click", () => {
+  PARTS.slab.visible = !PARTS.slab.visible;
+  applyPart("slab");
+});
+$("slabSlider").addEventListener("input", () => applyPart("slab"));
+
+// ---------- Camera ----------
+function resetCamera() {
+  // Distance that fits the whole specimen, on wide and on narrow screens
+  const halfV = THREE.MathUtils.degToRad(camera.fov / 2);
+  const halfH = Math.atan(Math.tan(halfV) * camera.aspect);
+  const distance = radius / Math.sin(Math.min(halfV, halfH)) * 1.05;
+
+  camera.near = radius / 100;
+  camera.far = radius * 100;
   camera.updateProjectionMatrix();
-  renderer.setSize(container.clientWidth, container.clientHeight);
+  camera.position.set(0.5, 0.7, 0.5).setLength(distance);
+  controls.minDistance = radius * 0.2;
+  controls.maxDistance = radius * 10;
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+$("resetBtn").addEventListener("click", resetCamera);
+
+new ResizeObserver(() => {
+  const { clientWidth: w, clientHeight: h } = container;
+  if (!w || !h) return;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}).observe(container);
+camera.aspect = container.clientWidth / container.clientHeight;
+renderer.setSize(container.clientWidth, container.clientHeight);
+
+// ---------- Gallery ----------
+const track = $("track");
+
+SPECIMENS.forEach((specimen, index) => {
+  const button = document.createElement("button");
+  button.className = "thumb";
+
+  const image = document.createElement("span");
+  image.className = "thumb-image";
+  image.textContent = index + 1;
+  if (specimen.thumb) {
+    const test = new Image();
+    test.onload = () => { image.style.backgroundImage = `url("${specimen.thumb}")`; image.textContent = ""; };
+    test.src = specimen.thumb;
+  }
+
+  const name = document.createElement("span");
+  name.className = "thumb-name";
+  name.textContent = specimen.name;
+
+  button.append(image, name);
+  button.addEventListener("click", () => loadSpecimen(index));
+  track.appendChild(button);
 });
 
-// Animate
-function animate() {
-  requestAnimationFrame(animate);
+const roll = direction => track.scrollBy({ left: direction * track.clientWidth * 0.8 });
+$("prevBtn").addEventListener("click", () => roll(-1));
+$("nextBtn").addEventListener("click", () => roll(1));
+
+// The mouse wheel rolls the gallery sideways
+track.addEventListener("wheel", event => {
+  if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+  event.preventDefault();
+  track.scrollBy({ left: event.deltaY, behavior: "instant" });
+}, { passive: false });
+
+loadSpecimen(0);
+
+renderer.setAnimationLoop(() => {
   controls.update();
   renderer.render(scene, camera);
-}
-animate();
+});
 </script>
 
 </body>
