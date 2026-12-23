@@ -238,9 +238,9 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.4));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 0.25));
 // The key light follows the camera, so no side of the fossil stays in the dark
-const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+const keyLight = new THREE.DirectionalLight(0xffffff, 3);
 keyLight.position.set(1, 1.5, 2);
 camera.add(keyLight);
 scene.add(camera);
@@ -610,6 +610,8 @@ loadSpecimen(0);
 
 renderer.setAnimationLoop(() => {
   controls.update();
+  const d =  camera.position.distanceTo(controls.target);
+  keyLight.position.set(1.5 * d, 1.5 * d, 1 * d);
   renderer.render(scene, camera);
 });
 </script>
