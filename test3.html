@@ -206,6 +206,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 // =====================================================================
 // YOUR SPECIMENS: add one line per specimen.
@@ -262,6 +263,148 @@ function partOf(object) {
   return null;
 }
 
+// =====================================================================
+// MESH REPAIR: runs in the browser every time a model loads.
+// Turn a step off with false, or set minPiece to 0 to keep every fragment.
+// =====================================================================
+const REPAIR = {
+  weld: true,          // merge duplicate vertices (closes the invisible cracks between faces)
+  removeDuplicates: true, // delete degenerate, doubled and overlapping identical faces
+  orient: true,        // make every face point the same way (outwards on closed pieces)
+  minPiece: 0.001,     // delete floating fragments smaller than this fraction of the biggest piece
+};
+
+// ---------- Mesh repair ----------
+function repairGeometry(source) {
+  const stats = { facesBefore: 0, facesAfter: 0, flipped: 0, flippedPieces: 0, loosePieces: 0 };
+
+  // 1. Keep positions only (colours/uv are not used) and weld duplicate vertices
+  const sp = source.attributes.position;
+  const raw = new Float32Array(sp.count * 3);
+  for (let i = 0; i < sp.count; i++) {
+    raw[i * 3] = sp.getX(i); raw[i * 3 + 1] = sp.getY(i); raw[i * 3 + 2] = sp.getZ(i);
+  }
+  let geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(raw, 3));
+  if (source.index) geo.setIndex(Array.from(source.index.array));
+  geo.computeBoundingBox();
+  const diag = geo.boundingBox.min.distanceTo(geo.boundingBox.max) || 1;
+  if (REPAIR.weld) geo = mergeVertices(geo, diag * 1e-6);
+  if (!geo.index) geo.setIndex(Array.from({ length: geo.attributes.position.count }, (_, i) => i));
+
+  const P = geo.attributes.position.array;
+  const V = geo.attributes.position.count;
+  const index = geo.index.array;
+  stats.facesBefore = index.length / 3;
+
+  // 2. Remove degenerate faces and faces that exist twice (in any direction)
+  const kept = [];
+  const seen = new Set();
+  for (let f = 0; f < index.length; f += 3) {
+    const a = index[f], b = index[f + 1], c = index[f + 2];
+    if (a === b || b === c || a === c) continue;
+    if (REPAIR.removeDuplicates) {
+      const key = [a, b, c].sort((x, y) => x - y).join(",");
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    kept.push(a, b, c);
+  }
+  const tri = Uint32Array.from(kept);
+  const F = tri.length / 3;
+  const original = Uint32Array.from(kept);   // to count, at the end, how many faces were really reversed
+
+  // 3. Which faces touch which (only edges shared by exactly two faces are followed)
+  const edgeA = new Map(), edgeB = new Map();
+  const edgeKey = (u, v) => (u < v ? u * V + v : v * V + u);
+  for (let f = 0; f < F; f++) {
+    for (let e = 0; e < 3; e++) {
+      const key = edgeKey(tri[f * 3 + e], tri[f * 3 + (e + 1) % 3]);
+      if (!edgeA.has(key)) edgeA.set(key, f);
+      else if (!edgeB.has(key)) edgeB.set(key, f);
+      else edgeB.set(key, -1);               // 3 or more faces: not a clean surface, ignored
+    }
+  }
+  const hasDirectedEdge = (f, u, v) => {
+    for (let e = 0; e < 3; e++) if (tri[f * 3 + e] === u && tri[f * 3 + (e + 1) % 3] === v) return true;
+    return false;
+  };
+  const flipFace = f => { const t = tri[f * 3 + 1]; tri[f * 3 + 1] = tri[f * 3 + 2]; tri[f * 3 + 2] = t; };
+
+  // 4. Split into connected pieces and make the winding of each piece consistent
+  const piece = new Int32Array(F).fill(-1);
+  const pieces = [];                          // { faces: [...], boundary: n }
+  for (let start = 0; start < F; start++) {
+    if (piece[start] !== -1) continue;
+    const id = pieces.length;
+    const info = { faces: [], boundary: 0 };
+    pieces.push(info);
+    piece[start] = id;
+    const stack = [start];
+    while (stack.length) {
+      const f = stack.pop();
+      info.faces.push(f);
+      for (let e = 0; e < 3; e++) {
+        const u = tri[f * 3 + e], v = tri[f * 3 + (e + 1) % 3];
+        const key = edgeKey(u, v);
+        const a = edgeA.get(key), b = edgeB.get(key);
+        if (b === undefined) { info.boundary++; continue; }
+        if (b === -1) continue;
+        const g = a === f ? b : a;
+        if (piece[g] !== -1) continue;
+        if (REPAIR.orient && hasDirectedEdge(g, u, v)) flipFace(g);
+        piece[g] = id;
+        stack.push(g);
+      }
+    }
+  }
+
+  // 5. Closed pieces: if the volume is negative the whole piece is inside out, so flip it
+  if (REPAIR.orient) {
+    const cx = (geo.boundingBox.min.x + geo.boundingBox.max.x) / 2;
+    const cy = (geo.boundingBox.min.y + geo.boundingBox.max.y) / 2;
+    const cz = (geo.boundingBox.min.z + geo.boundingBox.max.z) / 2;
+    for (const info of pieces) {
+      if (info.boundary > info.faces.length * 0.03) continue;   // open surface: direction is unknown
+      let volume = 0;
+      for (const f of info.faces) {
+        const [a, b, c] = [tri[f * 3], tri[f * 3 + 1], tri[f * 3 + 2]];
+        const ax = P[a * 3] - cx, ay = P[a * 3 + 1] - cy, az = P[a * 3 + 2] - cz;
+        const bx = P[b * 3] - cx, by = P[b * 3 + 1] - cy, bz = P[b * 3 + 2] - cz;
+        const qx = P[c * 3] - cx, qy = P[c * 3 + 1] - cy, qz = P[c * 3 + 2] - cz;
+        volume += ax * (by * qz - bz * qy) - ay * (bx * qz - bz * qx) + az * (bx * qy - by * qx);
+      }
+      if (volume < 0) { info.faces.forEach(flipFace); stats.flippedPieces++; }
+    }
+  }
+
+  for (let f = 0; f < F; f++) if (tri[f * 3 + 1] !== original[f * 3 + 1]) stats.flipped++;
+
+  // 6. Delete tiny floating fragments
+  const biggest = Math.max(...pieces.map(p => p.faces.length));
+  const keepPiece = pieces.map(p => p.faces.length >= biggest * REPAIR.minPiece);
+  stats.loosePieces = keepPiece.filter(k => !k).length;
+
+  // 7. Build the clean geometry (only the vertices still in use)
+  const remap = new Int32Array(V).fill(-1);
+  const outPos = [], outIdx = [];
+  for (let f = 0; f < F; f++) {
+    if (!keepPiece[piece[f]]) continue;
+    for (let e = 0; e < 3; e++) {
+      const v = tri[f * 3 + e];
+      if (remap[v] === -1) { remap[v] = outPos.length / 3; outPos.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); }
+      outIdx.push(remap[v]);
+    }
+  }
+  const clean = new THREE.BufferGeometry();
+  clean.setAttribute("position", new THREE.Float32BufferAttribute(outPos, 3));
+  clean.setIndex(outIdx);
+  clean.computeVertexNormals();
+  stats.facesAfter = outIdx.length / 3;
+  return { geometry: clean, stats };
+}
+// ---------- end of mesh repair ----------
+
 function dispose(model) {
   model.traverse(child => {
     if (!child.isMesh) return;
@@ -295,16 +438,33 @@ function loadSpecimen(index) {
 
   loader.load(
     specimen.file,
-    gltf => {
+    async gltf => {
       if (loadId !== currentLoad) { dispose(gltf.scene); return; }
+      showStatus("Preparing mesh…");
+      await new Promise(resolve => setTimeout(resolve, 30));   // lets the message appear first
+      if (loadId !== currentLoad) { dispose(gltf.scene); return; }
+
       const model = gltf.scene;
       const unnamed = [];
+      const meshes = [];
+      model.traverse(child => { if (child.isMesh) meshes.push(child); });
 
-      model.traverse(child => {
-        if (!child.isMesh) return;
+      meshes.forEach(child => {
         const part = partOf(child);
         if (!part) unnamed.push(child.name);
-        if (!child.geometry.attributes.normal) child.geometry.computeVertexNormals();
+
+        // Repair the mesh (falls back to the original if anything goes wrong)
+        try {
+          const { geometry, stats } = repairGeometry(child.geometry);
+          child.geometry.dispose();
+          child.geometry = geometry;
+          console.info(`${specimen.name} / ${child.name}: faces ${stats.facesBefore} -> ${stats.facesAfter}, ` +
+            `${stats.flipped} faces re-oriented, ${stats.flippedPieces} piece(s) turned outside-in, ${stats.loosePieces} loose fragment(s) removed`);
+        } catch (error) {
+          console.warn("Mesh repair failed for", child.name, error);
+          child.geometry.computeVertexNormals();
+        }
+
         // Colours are set here, so you don't need materials in your export
         child.material = new THREE.MeshStandardMaterial({
           color: part ? PARTS[part].color : 0x777777,
@@ -313,6 +473,18 @@ function loadSpecimen(index) {
           side: THREE.DoubleSide,
         });
         if (part) PARTS[part].meshes.push(child);
+        // Draw order: gut first, then the slab's invisible depth layer, then the slab itself
+        child.renderOrder = part === "slab" ? 2 : 0;
+      });
+
+      // Depth pre-pass: an invisible copy of each slab mesh that only records depth, so that
+      // when the slab is transparent only its nearest surface is blended (no patchy overlaps)
+      PARTS.slab.meshes.forEach(mesh => {
+        const pre = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
+        pre.renderOrder = 1;
+        pre.visible = false;
+        mesh.add(pre);
+        mesh.userData.pre = pre;
       });
 
       const box = new THREE.Box3().setFromObject(model);
@@ -322,7 +494,7 @@ function loadSpecimen(index) {
       currentModel = model;
       scene.add(model);
       applyPart("slab");
-          resetCamera();
+      resetCamera();
 
       const missing = Object.keys(PARTS).filter(p => PARTS[p].meshes.length === 0);
       if (missing.length) console.warn(`${specimen.file}: no "${missing.join('", "')}" object found. Other meshes:`, unnamed);
@@ -358,6 +530,7 @@ function applyPart(part) {
     mesh.visible = visible && opacity > 0;
     material.transparent = opacity < 1;
     material.depthWrite = opacity === 1;   // lets you see the gut through the slab
+    if (mesh.userData.pre) mesh.userData.pre.visible = mesh.visible && opacity < 1;
     material.opacity = opacity;
     material.needsUpdate = true;
   });
