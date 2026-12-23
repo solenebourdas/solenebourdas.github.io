@@ -218,7 +218,7 @@ const SPECIMENS = [
 ];
 
 const PARTS = {
-  slab: { color: 0xc9c8c4, meshes: [], visible: true },
+  slab: { color: 0xe6e6e6, meshes: [], visible: true },
   gut:  { color: 0xe88aa8, meshes: [], visible: true },   // always shown
 };
 
@@ -227,7 +227,7 @@ const container = $("viewer");
 
 // ---------- Scene ----------
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0d0d0d);
+scene.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
