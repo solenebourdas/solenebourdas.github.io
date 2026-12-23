@@ -218,7 +218,7 @@ const SPECIMENS = [
 ];
 
 const PARTS = {
-  slab: { color: 0xbcbcbc, meshes: [], visible: true },
+  slab: { color: 0x999999, meshes: [], visible: true },
   gut:  { color: 0xe88aa8, meshes: [], visible: true },   // always shown
 };
 
@@ -611,7 +611,7 @@ loadSpecimen(0);
 renderer.setAnimationLoop(() => {
   controls.update();
   const d =  camera.position.distanceTo(controls.target);
-  keyLight.position.set(1.5 * d, 1.5 * d, 1 * d);
+  keyLight.position.set(1.5 * d, 1.5 * d, 0.6 * d);
   renderer.render(scene, camera);
 });
 </script>
