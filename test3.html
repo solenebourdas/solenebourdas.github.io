@@ -218,7 +218,7 @@ const SPECIMENS = [
 ];
 
 const PARTS = {
-  slab: { color: 0x999999, meshes: [], visible: true },
+  slab: { color: 0x8a8378, meshes: [], visible: true },
   gut:  { color: 0xe88aa8, meshes: [], visible: true },   // always shown
 };
 
@@ -240,7 +240,7 @@ controls.dampingFactor = 0.06;
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 0.25));
 // The key light follows the camera, so no side of the fossil stays in the dark
-const keyLight = new THREE.DirectionalLight(0xffffff, 3);
+const keyLight = new THREE.DirectionalLight(0xffffff, 2);
 keyLight.position.set(1, 1.5, 2);
 camera.add(keyLight);
 scene.add(camera);
