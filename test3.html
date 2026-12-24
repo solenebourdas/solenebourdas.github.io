@@ -206,6 +206,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 // =====================================================================
@@ -233,14 +234,20 @@ const camera = new THREE.PerspectiveCamera(15, 1, 0.01, 1000);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 container.appendChild(renderer.domElement);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;       // keeps bright areas from burning out
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Soft studio light coming from all around (replaces the flat hemisphere light)
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 0.25));
 // The key light follows the camera, so no side of the fossil stays in the dark
-const keyLight = new THREE.DirectionalLight(0xffffff, 3);
+const keyLight = new THREE.DirectionalLight(0xfff2e0, 2);   // slightly warm
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
 keyLight.position.set(1, 1.5, 1.5);
 camera.add(keyLight);
 scene.add(camera);
@@ -468,13 +475,16 @@ function loadSpecimen(index) {
         // Colours are set here, so you don't need materials in your export
         child.material = new THREE.MeshStandardMaterial({
           color: part ? PARTS[part].color : 0x777777,
-          roughness: 0.75,
+          roughness: 0.9,
           metalness: 0,
+          envMapIntensity: 0.6,
           side: THREE.DoubleSide,
         });
         if (part) PARTS[part].meshes.push(child);
         // Draw order: gut first, then the slab's invisible depth layer, then the slab itself
         child.renderOrder = part === "slab" ? 2 : 0;
+        child.castShadow = part === "slab";      // only the slab shades itself, so the gut is not darkened
+        child.receiveShadow = part === "slab";
       });
 
       // Depth pre-pass: an invisible copy of each slab mesh that only records depth, so that
@@ -490,6 +500,13 @@ function loadSpecimen(index) {
       const box = new THREE.Box3().setFromObject(model);
       model.position.sub(box.getCenter(new THREE.Vector3()));
       radius = box.getSize(new THREE.Vector3()).length() / 2;
+
+      // Make the shadow camera fit this specimen
+      const shadowCam = keyLight.shadow.camera;
+      Object.assign(shadowCam, { left: -radius * 1.3, right: radius * 1.3, top: radius * 1.3, bottom: -radius * 1.3, near: radius * 0.1, far: radius * 40 });
+      shadowCam.updateProjectionMatrix();
+      keyLight.shadow.bias = -0.0003;
+      keyLight.shadow.normalBias = radius * 0.002;
 
       currentModel = model;
       scene.add(model);
