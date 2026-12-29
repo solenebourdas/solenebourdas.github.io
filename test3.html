@@ -25,7 +25,7 @@
 
     /* ---------- Viewer ---------- */
     .stage { position: relative; flex: 1; min-height: 0; }
-    .model-container { position: absolute; inset: 0; cursor: grab; }
+    .model-container { position: absolute; inset: 0 0 4.5rem 0; cursor: grab; }   /* the last 4.5rem is kept free for the Slab controls */
     .model-container:active { cursor: grabbing; }
     .model-container canvas { display: block; }
 
@@ -45,7 +45,7 @@
 
     .viewer-controls {
       position: absolute;
-      left: 50%; bottom: 2.5rem;
+      left: 50%; bottom: 0.8rem;
       transform: translateX(-50%);
       display: flex;
       align-items: center;
@@ -148,7 +148,7 @@
     }
     .thumb-name { display: block; padding: 0.3rem; }
 
-    .library-footer { text-align: center; font-size: 0.75rem; line-height: 1; color: #555; padding: 0.1rem 0 0.2rem; }
+    .library-footer { text-align: center; font-size: 0.75rem; line-height: 1; color: #555; padding: 0.6rem 0 0.8rem; }
 
     @media (max-width: 600px) {
       .viewer-hint { display: none; }
