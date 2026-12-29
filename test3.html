@@ -9,9 +9,9 @@
 
   <style>
     :root {
-      --space-model-to-controls: 1rem;   /* model  <->  Slab buttons */
+      --space-model-to-controls: 0.5rem;   /* model  <->  Slab buttons */
       --space-controls-to-icons: 0.8rem;   /* Slab buttons  <->  specimen icons */
-      --space-icons-to-footer: 0.3rem;     /* specimen icons  <->  the © line */
+      --space-icons-to-footer: 0.1rem;     /* specimen icons  <->  the © line */
       --space-footer-to-bottom: 0.3rem;    /* the © line  <->  bottom of the page */
     }
 
@@ -32,7 +32,7 @@
 
     /* ---------- Viewer ---------- */
     .stage { position: relative; flex: 1; min-height: 0; }
-    .model-container { position: absolute; inset: 0 0 calc(var(--space-controls-to-icons) + 2rem + var(--space-model-to-controls)) 0; cursor: grab; }   /* 2rem = height of the Slab buttons */
+    .model-container { position: absolute; inset: 0 0 calc(var(--space-controls-to-icons) + 1rem + var(--space-model-to-controls)) 0; cursor: grab; }   /* 2rem = height of the Slab buttons */
     .model-container:active { cursor: grabbing; }
     .model-container canvas { display: block; }
 
