@@ -412,6 +412,100 @@ function repairGeometry(source) {
 }
 // ---------- end of mesh repair ----------
 
+// =====================================================================
+// STONE LOOK: a procedural rock texture for the slab (no image files needed).
+// Change these numbers to taste.
+// =====================================================================
+const STONE = {
+  grain: 0.5,        // fine mineral grain and tiny specks (0 = none)
+  mottling: 0.5,     // large soft patches of lighter, darker and warmer rock
+  roughness: 1.0,    // roughness of the surface (0 = smooth, 1 = rough)
+  bump: 0.45,        // strength of the tiny surface relief that catches the light
+  warmth: 0.08,      // how brown/yellow the lighter patches get
+};
+const stoneUniforms = { uScale: { value: 1 } };   // set from the size of each specimen
+
+function makeStone(material) {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uScale = stoneUniforms.uScale;
+    shader.uniforms.uGrain = { value: STONE.grain };
+    shader.uniforms.uMottling = { value: STONE.mottling };
+    shader.uniforms.uRough = { value: STONE.roughness };
+    shader.uniforms.uBump = { value: STONE.bump };
+    shader.uniforms.uWarmth = { value: STONE.warmth };
+
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vStonePos;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvStonePos = position;");
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>
+varying vec3 vStonePos;
+uniform float uScale, uGrain, uMottling, uRough, uBump, uWarmth;
+
+vec3 stoneHash(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return -1.0 + 2.0 * fract((p.xxy + p.yxx) * p.zyx);
+}
+// Smooth gradient noise, about 0..1
+float stoneNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float n = mix(
+    mix(mix(dot(stoneHash(i), f),                       dot(stoneHash(i + vec3(1,0,0)), f - vec3(1,0,0)), u.x),
+        mix(dot(stoneHash(i + vec3(0,1,0)), f - vec3(0,1,0)), dot(stoneHash(i + vec3(1,1,0)), f - vec3(1,1,0)), u.x), u.y),
+    mix(mix(dot(stoneHash(i + vec3(0,0,1)), f - vec3(0,0,1)), dot(stoneHash(i + vec3(1,0,1)), f - vec3(1,0,1)), u.x),
+        mix(dot(stoneHash(i + vec3(0,1,1)), f - vec3(0,1,1)), dot(stoneHash(i + vec3(1,1,1)), f - vec3(1,1,1)), u.x), u.y), u.z);
+  return clamp(0.5 + n * 0.9, 0.0, 1.0);
+}
+const mat3 stoneRot = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
+// Layered noise, each layer turned so no pattern lines up with the axes.
+// Details too small for the screen fade out, so nothing shimmers when zoomed out.
+float stoneFbm(vec3 p, float footprint) {
+  float sum = 0.0, amp = 0.5, freq = 1.0;
+  for (int i = 0; i < 6; i++) {
+    float fade = 1.0 - smoothstep(0.08, 0.35, freq * footprint);
+    sum += amp * fade * (stoneNoise(p) - 0.5);
+    p = stoneRot * p * 2.03 + vec3(7.1, 3.7, 5.3);
+    freq *= 2.03; amp *= 0.5;
+  }
+  return 0.5 + sum * 1.6;   // not re-scaled: details that fade out must really disappear
+}
+vec3 stonePerturb(vec3 pos, vec3 n, vec2 dH, float faceDir) {
+  vec3 sx = normalize(dFdx(pos)), sy = normalize(dFdy(pos));
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1) * faceDir;
+  vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2);
+  return normalize(abs(det) * n - grad);
+}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+vec3 sp = vStonePos * uScale;
+float fp = length(fwidth(sp));
+float patch1 = stoneFbm(sp * 2.0, fp * 2.0);
+float patch2 = stoneFbm(sp * 7.0 + 11.0, fp * 7.0);
+float grainN = stoneFbm(sp * 70.0 + 3.0, fp * 70.0);
+float specks = smoothstep(0.62, 0.8, stoneFbm(sp * 150.0 + 17.0, fp * 150.0));
+float pale = smoothstep(0.66, 0.84, stoneFbm(sp * 210.0 + 41.0, fp * 210.0));
+// soft patches: lighter / darker / warmer
+diffuseColor.rgb *= 1.0 + uMottling * (patch1 - 0.5) * 1.1;
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.18, 1.0, 0.78), uWarmth * 8.0 * smoothstep(0.5, 0.75, patch2) * uMottling);
+// fine grain and tiny dark / pale mineral specks
+diffuseColor.rgb *= 1.0 + uGrain * (grainN - 0.5) * 0.8;
+diffuseColor.rgb *= 1.0 - uGrain * 0.3 * specks;
+diffuseColor.rgb *= 1.0 + uGrain * 0.25 * pale;
+`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+roughnessFactor = clamp(uRough * (0.85 + 0.3 * grainN), 0.35, 1.0);
+`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+float bumpH = grainN;   // only the finest grain, so the slab stays smooth when zoomed out
+normal = stonePerturb(-vViewPosition, normal, vec2(dFdx(bumpH), dFdy(bumpH)) * uBump * 2.0, faceDirection);
+`);
+  };
+  material.customProgramCacheKey = () => "stone";
+}
+
 function dispose(model) {
   model.traverse(child => {
     if (!child.isMesh) return;
@@ -480,6 +574,7 @@ function loadSpecimen(index) {
           envMapIntensity: 0.6,
           side: THREE.DoubleSide,
         });
+        if (part === "slab") makeStone(child.material);
         if (part) PARTS[part].meshes.push(child);
         // Draw order: gut first, then the slab's invisible depth layer, then the slab itself
         child.renderOrder = part === "slab" ? 2 : 0;
@@ -500,6 +595,740 @@ function loadSpecimen(index) {
       const box = new THREE.Box3().setFromObject(model);
       model.position.sub(box.getCenter(new THREE.Vector3()));
       radius = box.getSize(new THREE.Vector3()).length() / 2;
+      stoneUniforms.uScale.value = 1 / radius;
+
+      // Make the shadow camera fit this specimen
+      const shadowCam = keyLight.shadow.camera;
+      Object.assign(shadowCam, { left: -radius * 1.3, right: radius * 1.3, top: radius * 1.3, bottom: -radius * 1.3, near: radius * 0.1, far: radius * 40 });
+      shadowCam.updateProjectionMatrix();
+      keyLight.shadow.bias = -0.0003;
+      keyLight.shadow.normalBias = radius * 0.002;
+
+      currentModel = model;
+      scene.add(model);
+      applyPart("slab");
+      resetCamera();
+
+      const missing = Object.keys(PARTS).filter(p => PARTS[p].meshes.length === 0);
+      if (missing.length) console.warn(`${specimen.file}: no "${missing.join('", "')}" object found. Other meshes:`, unnamed);
+
+      $("loadingFill").style.width = "100%";
+      $("status").classList.add("fade-out");
+    },
+    xhr => {
+      if (loadId === currentLoad && xhr.lengthComputable) {
+        $("loadingFill").style.width = (xhr.loaded / xhr.total * 90) + "%";
+      }
+    },
+    error => {
+      if (loadId !== currentLoad) return;
+      console.error("Model load error:", error);
+      showStatus("Failed to load " + specimen.file, true);
+    }
+  );
+}
+
+// ---------- Slab controls (the gut is always visible) ----------
+function applyPart(part) {
+  const { meshes, visible } = PARTS[part];
+  const opacity = $(part + "Slider").value / 100;
+
+  $(part + "Value").textContent = $(part + "Slider").value + "%";
+  $(part + "Slider").disabled = !visible;
+  $(part + "Btn").classList.toggle("off", !visible);
+  $(part + "Btn").setAttribute("aria-pressed", visible);
+
+  meshes.forEach(mesh => {
+    const material = mesh.material;
+    mesh.visible = visible && opacity > 0;
+    material.transparent = opacity < 1;
+    material.depthWrite = opacity === 1;   // lets you see the gut through the slab
+    if (mesh.userData.pre) mesh.userData.pre.visible = mesh.visible && opacity < 1;
+    material.opacity = opacity;
+    material.needsUpdate = true;
+  });
+}
+
+$("slabBtn").addEventListener("click", () => {
+  PARTS.slab.visible = !PARTS.slab.visible;
+  applyPart("slab");
+});
+$("slabSlider").addEventListener("input", () => applyPart("slab"));
+
+// ---------- Camera ----------
+function resetCamera() {
+  // Distance that fits the whole specimen, on wide and on narrow screens
+  const halfV = THREE.MathUtils.degToRad(camera.fov / 2);
+  const halfH = Math.atan(Math.tan(halfV) * camera.aspect);
+  const distance = radius / Math.sin(Math.min(halfV, halfH)) * 1.05;
+
+  camera.near = radius / 100;
+  camera.far = radius * 100;
+  camera.updateProjectionMatrix();
+  camera.position.set(0, 0, 1).setLength(distance);
+  controls.minDistance = radius * 0.2;
+  controls.maxDistance = radius * 10;
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+$("resetBtn").addEventListener("click", resetCamera);
+
+new ResizeObserver(() => {
+  const { clientWidth: w, clientHeight: h } = container;
+  if (!w || !h) return;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}).observe(container);
+camera.aspect = container.clientWidth / container.clientHeight;
+renderer.setSize(container.clientWidth, container.clientHeight);
+
+// ---------- Gallery ----------
+const track = $("track");
+
+SPECIMENS.forEach((specimen, index) => {
+  const button = document.createElement("button");
+  button.className = "thumb";
+
+  const image = document.createElement("span");
+  image.className = "thumb-image";
+  image.textContent = index + 1;
+  if (specimen.thumb) {
+    const test = new Image();
+    test.onload = () => { image.style.backgroundImage = `url("${specimen.thumb}")`; image.textContent = ""; };
+    test.src = specimen.thumb;
+  }
+
+  const name = document.createElement("span");
+  name.className = "thumb-name";
+  name.textContent = specimen.name;
+
+  button.append(image, name);
+  button.addEventListener("click", () => loadSpecimen(index));
+  track.appendChild(button);
+});
+
+const roll = direction => track.scrollBy({ left: direction * track.clientWidth * 0.8 });
+$("prevBtn").addEventListener("click", () => roll(-1));
+$("nextBtn").addEventListener("click", () => roll(1));
+
+// The mouse wheel rolls the gallery sideways
+track.addEventListener("wheel", event => {
+  if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+  event.preventDefault();
+  track.scrollBy({ left: event.deltaY, behavior: "instant" });
+}, { passive: false });
+
+loadSpecimen(0);
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  const d =  camera.position.distanceTo(controls.target);
+  keyLight.position.set(1.5 * d, 1.5 * d, 0.6 * d);
+  renderer.render(scene, camera);
+});
+</script>
+
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trilobites - Solène Bourdas</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:,">
+
+  <style>
+    body, body * { font-family: 'Times New Roman', Times, serif; }
+    html, body { margin: 0; padding: 0; height: 100%; background: #000000; }
+
+    main.library {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: none;
+      height: 100vh;
+      height: 100dvh;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    /* ---------- Viewer ---------- */
+    .stage { position: relative; flex: 1; min-height: 0; }
+    .model-container { position: absolute; inset: 0; cursor: grab; }
+    .model-container:active { cursor: grabbing; }
+    .model-container canvas { display: block; }
+
+    .viewer-label {
+      position: absolute;
+      top: 1.2rem; left: 1.5rem; right: 1.5rem;
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 0.4rem 1.2rem;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .viewer-title { font-style: italic; font-size: 1.5rem; color: #f2efe9; }
+    .viewer-subtitle, .viewer-hint { font-size: 0.9rem; font-weight: 300; color: #999; letter-spacing: 0.04em; }
+    .viewer-hint { margin-left: auto; color: #666; }
+
+    .viewer-controls {
+      position: absolute;
+      left: 50%; bottom: 0.8rem;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.2rem;
+      width: max-content;
+      max-width: calc(100% - 2rem);
+      z-index: 5;
+    }
+    .control-group { display: flex; align-items: center; gap: 0.6rem; }
+
+    .viewer-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 1rem;
+      border: 1px solid #3a3a3a;
+      background: rgba(20, 20, 20, 0.8);
+      font-size: 0.9rem;
+      letter-spacing: 0.06em;
+      color: #ddd;
+      cursor: pointer;
+    }
+    .viewer-btn:hover { border-color: #aaa; }
+    .viewer-btn.off { color: #666; }
+    .btn-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .viewer-btn.off .btn-dot { opacity: 0.25; }
+
+    .opacity-slider { width: 110px; accent-color: #ddd; cursor: pointer; }
+    .opacity-slider:disabled { opacity: 0.25; cursor: default; }
+    .slider-value { font-size: 0.85rem; color: #888; width: 2.5rem; }
+
+    .viewer-status {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      padding: 1rem;
+      text-align: center;
+      background: #000000;
+      z-index: 4;
+      font-size: 0.9rem;
+      color: #777;
+      letter-spacing: 0.08em;
+      transition: opacity 0.4s ease;
+    }
+    .viewer-status.fade-out { opacity: 0; pointer-events: none; }
+    .loading-bar { width: 160px; height: 1px; background: #333; }
+    .loading-fill { height: 100%; width: 0%; background: #e8c547; transition: width 0.3s ease; }
+
+    /* ---------- Gallery ---------- */
+    .gallery { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; }
+    .gallery-track {
+      flex: 1;
+      display: flex;
+      gap: 0.6rem;
+      overflow-x: auto;
+      scroll-behavior: smooth;
+      scroll-snap-type: x proximity;
+      scrollbar-width: none;
+    }
+    .gallery-track::-webkit-scrollbar { display: none; }
+
+    .gallery-arrow {
+      background: none;
+      border: none;
+      color: #888;
+      font-size: 1.8rem;
+      padding: 0 0.4rem;
+      cursor: pointer;
+    }
+    .gallery-arrow:hover { color: #fff; }
+
+    .thumb {
+      flex: 0 0 110px;
+      scroll-snap-align: start;
+      padding: 0;
+      background: #171717;
+      border: 1px solid transparent;
+      color: #888;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .thumb:first-child { margin-left: auto; }   /* centres the row when it is short */
+    .thumb:last-child { margin-right: auto; }
+    .thumb:hover { border-color: #555; }
+    .thumb.active { border-color: #e88aa8; color: #fff; }
+    .thumb-image {
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-size: cover;
+      background-position: center;
+      font-size: 1.4rem;
+    }
+    .thumb-name { display: block; padding: 0.3rem; }
+
+    .library-footer { text-align: center; font-size: 0.75rem; color: #555; padding-bottom: 0.4rem; }
+
+    @media (max-width: 600px) {
+      .viewer-hint { display: none; }
+      .gallery-arrow { display: none; }
+    }
+  </style>
+</head>
+
+<body>
+
+<main class="library">
+
+  <section class="stage">
+    <div class="model-container" id="viewer"></div>
+
+    <div class="viewer-label">
+      <span class="viewer-title" id="title">Trilobite</span>
+    </div>
+
+    <div class="viewer-status" id="status">
+      <div class="loading-bar"><div class="loading-fill" id="loadingFill"></div></div>
+      <span id="statusText">Loading model…</span>
+    </div>
+
+    <div class="viewer-controls">
+      <div class="control-group">
+        <button class="viewer-btn" id="slabBtn"><span class="btn-dot" style="background:#c9c8c4"></span>Slab</button>
+        <input type="range" min="0" max="100" value="100" class="opacity-slider" id="slabSlider" aria-label="Slab opacity">
+        <span class="slider-value" id="slabValue">100%</span>
+      </div>
+      <button class="viewer-btn" id="resetBtn">Reset view</button>
+    </div>
+  </section>
+
+  <nav class="gallery" aria-label="Specimen gallery">
+    <button class="gallery-arrow" id="prevBtn" aria-label="Scroll left">‹</button>
+    <div class="gallery-track" id="track"></div>
+    <button class="gallery-arrow" id="nextBtn" aria-label="Scroll right">›</button>
+  </nav>
+
+  <footer class="library-footer">&copy; 2026 Solène Bourdas</footer>
+</main>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+
+// =====================================================================
+// YOUR SPECIMENS: add one line per specimen.
+// "thumb" is optional; if the picture is missing, a number is shown.
+// =====================================================================
+const SPECIMENS = [
+  { name: "specimen 1", file: "Models/trilobites/specimen_01.glb", thumb: "Models/trilobites/specimen_01.jpg" },
+  { name: "specimen 2", file: "Models/trilobites/specimen_02.glb", thumb: "Models/trilobites/specimen_02.jpg" },
+];
+
+const PARTS = {
+  slab: { color: 0x6d6963, meshes: [], visible: true },
+  gut:  { color: 0xe88aa8, meshes: [], visible: true },   // always shown
+};
+
+const $ = id => document.getElementById(id);
+const container = $("viewer");
+
+// ---------- Scene ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+const camera = new THREE.PerspectiveCamera(15, 1, 0.01, 1000);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;       // keeps bright areas from burning out
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Soft studio light coming from all around (replaces the flat hemisphere light)
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+
+// The key light follows the camera, so no side of the fossil stays in the dark
+const keyLight = new THREE.DirectionalLight(0xfff2e0, 2);   // slightly warm
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.position.set(1, 1.5, 1.5);
+camera.add(keyLight);
+scene.add(camera);
+
+// ---------- Loading ----------
+const draco = new DRACOLoader().setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/");
+const loader = new GLTFLoader().setDRACOLoader(draco);
+
+let currentModel = null;
+let currentLoad = 0;     // ignores a slow model if another one was clicked since
+let radius = 1;
+
+// A mesh belongs to a part if it, or one of its parents, has a name starting with "slab" or "gut"
+function partOf(object) {
+  for (let o = object; o; o = o.parent) {
+    const name = o.name.toLowerCase();
+    if (name.startsWith("slab")) return "slab";
+    if (name.startsWith("gut")) return "gut"; 
+  }
+  return null;
+}
+
+// =====================================================================
+// MESH REPAIR: runs in the browser every time a model loads.
+// Turn a step off with false, or set minPiece to 0 to keep every fragment.
+// =====================================================================
+const REPAIR = {
+  weld: true,          // merge duplicate vertices (closes the invisible cracks between faces)
+  removeDuplicates: true, // delete degenerate, doubled and overlapping identical faces
+  orient: true,        // make every face point the same way (outwards on closed pieces)
+  minPiece: 0.001,     // delete floating fragments smaller than this fraction of the biggest piece
+};
+
+// ---------- Mesh repair ----------
+function repairGeometry(source) {
+  const stats = { facesBefore: 0, facesAfter: 0, flipped: 0, flippedPieces: 0, loosePieces: 0 };
+
+  // 1. Keep positions only (colours/uv are not used) and weld duplicate vertices
+  const sp = source.attributes.position;
+  const raw = new Float32Array(sp.count * 3);
+  for (let i = 0; i < sp.count; i++) {
+    raw[i * 3] = sp.getX(i); raw[i * 3 + 1] = sp.getY(i); raw[i * 3 + 2] = sp.getZ(i);
+  }
+  let geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(raw, 3));
+  if (source.index) geo.setIndex(Array.from(source.index.array));
+  geo.computeBoundingBox();
+  const diag = geo.boundingBox.min.distanceTo(geo.boundingBox.max) || 1;
+  if (REPAIR.weld) geo = mergeVertices(geo, diag * 1e-6);
+  if (!geo.index) geo.setIndex(Array.from({ length: geo.attributes.position.count }, (_, i) => i));
+
+  const P = geo.attributes.position.array;
+  const V = geo.attributes.position.count;
+  const index = geo.index.array;
+  stats.facesBefore = index.length / 3;
+
+  // 2. Remove degenerate faces and faces that exist twice (in any direction)
+  const kept = [];
+  const seen = new Set();
+  for (let f = 0; f < index.length; f += 3) {
+    const a = index[f], b = index[f + 1], c = index[f + 2];
+    if (a === b || b === c || a === c) continue;
+    if (REPAIR.removeDuplicates) {
+      const key = [a, b, c].sort((x, y) => x - y).join(",");
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    kept.push(a, b, c);
+  }
+  const tri = Uint32Array.from(kept);
+  const F = tri.length / 3;
+  const original = Uint32Array.from(kept);   // to count, at the end, how many faces were really reversed
+
+  // 3. Which faces touch which (only edges shared by exactly two faces are followed)
+  const edgeA = new Map(), edgeB = new Map();
+  const edgeKey = (u, v) => (u < v ? u * V + v : v * V + u);
+  for (let f = 0; f < F; f++) {
+    for (let e = 0; e < 3; e++) {
+      const key = edgeKey(tri[f * 3 + e], tri[f * 3 + (e + 1) % 3]);
+      if (!edgeA.has(key)) edgeA.set(key, f);
+      else if (!edgeB.has(key)) edgeB.set(key, f);
+      else edgeB.set(key, -1);               // 3 or more faces: not a clean surface, ignored
+    }
+  }
+  const hasDirectedEdge = (f, u, v) => {
+    for (let e = 0; e < 3; e++) if (tri[f * 3 + e] === u && tri[f * 3 + (e + 1) % 3] === v) return true;
+    return false;
+  };
+  const flipFace = f => { const t = tri[f * 3 + 1]; tri[f * 3 + 1] = tri[f * 3 + 2]; tri[f * 3 + 2] = t; };
+
+  // 4. Split into connected pieces and make the winding of each piece consistent
+  const piece = new Int32Array(F).fill(-1);
+  const pieces = [];                          // { faces: [...], boundary: n }
+  for (let start = 0; start < F; start++) {
+    if (piece[start] !== -1) continue;
+    const id = pieces.length;
+    const info = { faces: [], boundary: 0 };
+    pieces.push(info);
+    piece[start] = id;
+    const stack = [start];
+    while (stack.length) {
+      const f = stack.pop();
+      info.faces.push(f);
+      for (let e = 0; e < 3; e++) {
+        const u = tri[f * 3 + e], v = tri[f * 3 + (e + 1) % 3];
+        const key = edgeKey(u, v);
+        const a = edgeA.get(key), b = edgeB.get(key);
+        if (b === undefined) { info.boundary++; continue; }
+        if (b === -1) continue;
+        const g = a === f ? b : a;
+        if (piece[g] !== -1) continue;
+        if (REPAIR.orient && hasDirectedEdge(g, u, v)) flipFace(g);
+        piece[g] = id;
+        stack.push(g);
+      }
+    }
+  }
+
+  // 5. Closed pieces: if the volume is negative the whole piece is inside out, so flip it
+  if (REPAIR.orient) {
+    const cx = (geo.boundingBox.min.x + geo.boundingBox.max.x) / 2;
+    const cy = (geo.boundingBox.min.y + geo.boundingBox.max.y) / 2;
+    const cz = (geo.boundingBox.min.z + geo.boundingBox.max.z) / 2;
+    for (const info of pieces) {
+      if (info.boundary > info.faces.length * 0.03) continue;   // open surface: direction is unknown
+      let volume = 0;
+      for (const f of info.faces) {
+        const [a, b, c] = [tri[f * 3], tri[f * 3 + 1], tri[f * 3 + 2]];
+        const ax = P[a * 3] - cx, ay = P[a * 3 + 1] - cy, az = P[a * 3 + 2] - cz;
+        const bx = P[b * 3] - cx, by = P[b * 3 + 1] - cy, bz = P[b * 3 + 2] - cz;
+        const qx = P[c * 3] - cx, qy = P[c * 3 + 1] - cy, qz = P[c * 3 + 2] - cz;
+        volume += ax * (by * qz - bz * qy) - ay * (bx * qz - bz * qx) + az * (bx * qy - by * qx);
+      }
+      if (volume < 0) { info.faces.forEach(flipFace); stats.flippedPieces++; }
+    }
+  }
+
+  for (let f = 0; f < F; f++) if (tri[f * 3 + 1] !== original[f * 3 + 1]) stats.flipped++;
+
+  // 6. Delete tiny floating fragments
+  const biggest = Math.max(...pieces.map(p => p.faces.length));
+  const keepPiece = pieces.map(p => p.faces.length >= biggest * REPAIR.minPiece);
+  stats.loosePieces = keepPiece.filter(k => !k).length;
+
+  // 7. Build the clean geometry (only the vertices still in use)
+  const remap = new Int32Array(V).fill(-1);
+  const outPos = [], outIdx = [];
+  for (let f = 0; f < F; f++) {
+    if (!keepPiece[piece[f]]) continue;
+    for (let e = 0; e < 3; e++) {
+      const v = tri[f * 3 + e];
+      if (remap[v] === -1) { remap[v] = outPos.length / 3; outPos.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); }
+      outIdx.push(remap[v]);
+    }
+  }
+  const clean = new THREE.BufferGeometry();
+  clean.setAttribute("position", new THREE.Float32BufferAttribute(outPos, 3));
+  clean.setIndex(outIdx);
+  clean.computeVertexNormals();
+  stats.facesAfter = outIdx.length / 3;
+  return { geometry: clean, stats };
+}
+// ---------- end of mesh repair ----------
+
+// =====================================================================
+// STONE LOOK: a procedural rock texture for the slab (no image files needed).
+// Change these numbers to taste.
+// =====================================================================
+const STONE = {
+  grain: 0.5,        // fine mineral grain and tiny specks (0 = none)
+  mottling: 0.5,     // large soft patches of lighter, darker and warmer rock
+  roughness: 1.0,    // roughness of the surface (0 = smooth, 1 = rough)
+  bump: 0.45,        // strength of the tiny surface relief that catches the light
+  warmth: 0.08,      // how brown/yellow the lighter patches get
+};
+const stoneUniforms = { uScale: { value: 1 } };   // set from the size of each specimen
+
+function makeStone(material) {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uScale = stoneUniforms.uScale;
+    shader.uniforms.uGrain = { value: STONE.grain };
+    shader.uniforms.uMottling = { value: STONE.mottling };
+    shader.uniforms.uRough = { value: STONE.roughness };
+    shader.uniforms.uBump = { value: STONE.bump };
+    shader.uniforms.uWarmth = { value: STONE.warmth };
+
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vStonePos;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvStonePos = position;");
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>
+varying vec3 vStonePos;
+uniform float uScale, uGrain, uMottling, uRough, uBump, uWarmth;
+
+vec3 stoneHash(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return -1.0 + 2.0 * fract((p.xxy + p.yxx) * p.zyx);
+}
+// Smooth gradient noise, about 0..1
+float stoneNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float n = mix(
+    mix(mix(dot(stoneHash(i), f),                       dot(stoneHash(i + vec3(1,0,0)), f - vec3(1,0,0)), u.x),
+        mix(dot(stoneHash(i + vec3(0,1,0)), f - vec3(0,1,0)), dot(stoneHash(i + vec3(1,1,0)), f - vec3(1,1,0)), u.x), u.y),
+    mix(mix(dot(stoneHash(i + vec3(0,0,1)), f - vec3(0,0,1)), dot(stoneHash(i + vec3(1,0,1)), f - vec3(1,0,1)), u.x),
+        mix(dot(stoneHash(i + vec3(0,1,1)), f - vec3(0,1,1)), dot(stoneHash(i + vec3(1,1,1)), f - vec3(1,1,1)), u.x), u.y), u.z);
+  return clamp(0.5 + n * 0.9, 0.0, 1.0);
+}
+const mat3 stoneRot = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
+// Layered noise, each layer turned so no pattern lines up with the axes.
+// Details too small for the screen fade out, so nothing shimmers when zoomed out.
+float stoneFbm(vec3 p, float footprint) {
+  float sum = 0.0, amp = 0.5, freq = 1.0;
+  for (int i = 0; i < 6; i++) {
+    float fade = 1.0 - smoothstep(0.08, 0.35, freq * footprint);
+    sum += amp * fade * (stoneNoise(p) - 0.5);
+    p = stoneRot * p * 2.03 + vec3(7.1, 3.7, 5.3);
+    freq *= 2.03; amp *= 0.5;
+  }
+  return 0.5 + sum * 1.6;   // not re-scaled: details that fade out must really disappear
+}
+vec3 stonePerturb(vec3 pos, vec3 n, vec2 dH, float faceDir) {
+  vec3 sx = normalize(dFdx(pos)), sy = normalize(dFdy(pos));
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1) * faceDir;
+  vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2);
+  return normalize(abs(det) * n - grad);
+}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+vec3 sp = vStonePos * uScale;
+float fp = length(fwidth(sp));
+float patch1 = stoneFbm(sp * 2.0, fp * 2.0);
+float patch2 = stoneFbm(sp * 7.0 + 11.0, fp * 7.0);
+float grainN = stoneFbm(sp * 70.0 + 3.0, fp * 70.0);
+float specks = smoothstep(0.62, 0.8, stoneFbm(sp * 150.0 + 17.0, fp * 150.0));
+float pale = smoothstep(0.66, 0.84, stoneFbm(sp * 210.0 + 41.0, fp * 210.0));
+// soft patches: lighter / darker / warmer
+diffuseColor.rgb *= 1.0 + uMottling * (patch1 - 0.5) * 1.1;
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.18, 1.0, 0.78), uWarmth * 8.0 * smoothstep(0.5, 0.75, patch2) * uMottling);
+// fine grain and tiny dark / pale mineral specks
+diffuseColor.rgb *= 1.0 + uGrain * (grainN - 0.5) * 0.8;
+diffuseColor.rgb *= 1.0 - uGrain * 0.3 * specks;
+diffuseColor.rgb *= 1.0 + uGrain * 0.25 * pale;
+`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+roughnessFactor = clamp(uRough * (0.85 + 0.3 * grainN), 0.35, 1.0);
+`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+float bumpH = grainN;   // only the finest grain, so the slab stays smooth when zoomed out
+normal = stonePerturb(-vViewPosition, normal, vec2(dFdx(bumpH), dFdy(bumpH)) * uBump * 2.0, faceDirection);
+`);
+  };
+  material.customProgramCacheKey = () => "stone";
+}
+
+function dispose(model) {
+  model.traverse(child => {
+    if (!child.isMesh) return;
+    child.geometry.dispose();
+    child.material.dispose();
+  });
+}
+
+function showStatus(message, isError) {
+  $("status").classList.remove("fade-out");
+  $("statusText").textContent = message;
+  $("statusText").style.color = isError ? "#e0665a" : "";
+}
+
+function loadSpecimen(index) {
+  const specimen = SPECIMENS[index];
+  const loadId = ++currentLoad;
+
+  $("title").textContent = specimen.name;
+  document.querySelectorAll(".thumb").forEach((t, i) => t.classList.toggle("active", i === index));
+  $("loadingFill").style.width = "0%";
+  showStatus("Loading model…");
+
+  if (currentModel) {
+    scene.remove(currentModel);
+    dispose(currentModel);
+    currentModel = null;
+  }
+  PARTS.slab.meshes = [];
+  PARTS.gut.meshes = [];
+
+  loader.load(
+    specimen.file,
+    async gltf => {
+      if (loadId !== currentLoad) { dispose(gltf.scene); return; }
+      showStatus("Preparing mesh…");
+      await new Promise(resolve => setTimeout(resolve, 30));   // lets the message appear first
+      if (loadId !== currentLoad) { dispose(gltf.scene); return; }
+
+      const model = gltf.scene;
+      const unnamed = [];
+      const meshes = [];
+      model.traverse(child => { if (child.isMesh) meshes.push(child); });
+
+      meshes.forEach(child => {
+        const part = partOf(child);
+        if (!part) unnamed.push(child.name);
+
+        // Repair the mesh (falls back to the original if anything goes wrong)
+        try {
+          const { geometry, stats } = repairGeometry(child.geometry);
+          child.geometry.dispose();
+          child.geometry = geometry;
+          console.info(`${specimen.name} / ${child.name}: faces ${stats.facesBefore} -> ${stats.facesAfter}, ` +
+            `${stats.flipped} faces re-oriented, ${stats.flippedPieces} piece(s) turned outside-in, ${stats.loosePieces} loose fragment(s) removed`);
+        } catch (error) {
+          console.warn("Mesh repair failed for", child.name, error);
+          child.geometry.computeVertexNormals();
+        }
+
+        // Colours are set here, so you don't need materials in your export
+        child.material = new THREE.MeshStandardMaterial({
+          color: part ? PARTS[part].color : 0x777777,
+          roughness: 0.9,
+          metalness: 0,
+          envMapIntensity: 0.6,
+          side: THREE.DoubleSide,
+        });
+        if (part === "slab") makeStone(child.material);
+        if (part) PARTS[part].meshes.push(child);
+        // Draw order: gut first, then the slab's invisible depth layer, then the slab itself
+        child.renderOrder = part === "slab" ? 2 : 0;
+        child.castShadow = part === "slab";      // only the slab shades itself, so the gut is not darkened
+        child.receiveShadow = part === "slab";
+      });
+
+      // Depth pre-pass: an invisible copy of each slab mesh that only records depth, so that
+      // when the slab is transparent only its nearest surface is blended (no patchy overlaps)
+      PARTS.slab.meshes.forEach(mesh => {
+        const pre = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
+        pre.renderOrder = 1;
+        pre.visible = false;
+        mesh.add(pre);
+        mesh.userData.pre = pre;
+      });
+
+      const box = new THREE.Box3().setFromObject(model);
+      model.position.sub(box.getCenter(new THREE.Vector3()));
+      radius = box.getSize(new THREE.Vector3()).length() / 2;
+      stoneUniforms.uScale.value = 1 / radius;
 
       // Make the shadow camera fit this specimen
       const shadowCam = keyLight.shadow.camera;
