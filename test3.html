@@ -25,7 +25,7 @@
 
     /* ---------- Viewer ---------- */
     .stage { position: relative; flex: 1; min-height: 0; }
-    .model-container { position: absolute; inset: 0 0 4.5rem 0; cursor: grab; }   /* the last 4.5rem is kept free for the Slab controls */
+    .model-container { position: absolute; inset: 0 0 4rem 0; cursor: grab; }   /* the last 4.5rem is kept free for the Slab controls */
     .model-container:active { cursor: grabbing; }
     .model-container canvas { display: block; }
 
@@ -45,7 +45,7 @@
 
     .viewer-controls {
       position: absolute;
-      left: 50%; bottom: 0.8rem;
+      left: 50%; bottom: 0.5rem;
       transform: translateX(-50%);
       display: flex;
       align-items: center;
@@ -101,7 +101,7 @@
     .loading-fill { height: 100%; width: 0%; background: #e8c547; transition: width 0.3s ease; }
 
     /* ---------- Gallery ---------- */
-    .gallery { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem 0.15rem; }
+    .gallery { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem 0.5rem; }
     .gallery-track {
       flex: 1;
       display: flex;
