@@ -8,6 +8,13 @@
   <link rel="icon" href="data:,">
 
   <style>
+    :root {
+      --space-model-to-controls: 1.5rem;   /* model  <->  Slab buttons */
+      --space-controls-to-icons: 0.8rem;   /* Slab buttons  <->  specimen icons */
+      --space-icons-to-footer: 0.6rem;     /* specimen icons  <->  the © line */
+      --space-footer-to-bottom: 0.3rem;    /* the © line  <->  bottom of the page */
+    }
+
     body, body * { font-family: 'Times New Roman', Times, serif; }
     html, body { margin: 0; padding: 0; height: 100%; background: #000000; }
 
@@ -25,7 +32,7 @@
 
     /* ---------- Viewer ---------- */
     .stage { position: relative; flex: 1; min-height: 0; }
-    .model-container { position: absolute; inset: 0 0 4rem 0; cursor: grab; }   /* the last 4.5rem is kept free for the Slab controls */
+    .model-container { position: absolute; inset: 0 0 calc(var(--space-controls-to-icons) + 2rem + var(--space-model-to-controls)) 0; cursor: grab; }   /* 2rem = height of the Slab buttons */
     .model-container:active { cursor: grabbing; }
     .model-container canvas { display: block; }
 
@@ -45,7 +52,7 @@
 
     .viewer-controls {
       position: absolute;
-      left: 50%; bottom: 0.5rem;
+      left: 50%; bottom: var(--space-controls-to-icons);
       transform: translateX(-50%);
       display: flex;
       align-items: center;
@@ -101,7 +108,7 @@
     .loading-fill { height: 100%; width: 0%; background: #e8c547; transition: width 0.3s ease; }
 
     /* ---------- Gallery ---------- */
-    .gallery { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem 0.1rem; }
+    .gallery { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.5rem; }
     .gallery-track {
       flex: 1;
       display: flex;
@@ -148,7 +155,7 @@
     }
     .thumb-name { display: block; padding: 0.3rem; }
 
-    .library-footer { text-align: center; font-size: 0.75rem; line-height: 1; color: #555; padding: 0.5rem 0 0.3rem; }
+    .library-footer { text-align: center; font-size: 0.75rem; line-height: 1; color: #555; padding: var(--space-icons-to-footer) 0 var(--space-footer-to-bottom); }
 
     @media (max-width: 600px) {
       .viewer-hint { display: none; }
