@@ -45,7 +45,7 @@
 
     .viewer-controls {
       position: absolute;
-      left: 50%; bottom: 0.8rem;
+      left: 50%; bottom: 2.5rem;
       transform: translateX(-50%);
       display: flex;
       align-items: center;
@@ -97,11 +97,11 @@
       transition: opacity 0.4s ease;
     }
     .viewer-status.fade-out { opacity: 0; pointer-events: none; }
-    .loading-bar { width: 160px; height: 1px; background: #333; }
+    .loading-bar { width: 160px; height: 1px; background: #333; overflow: hidden; }
     .loading-fill { height: 100%; width: 0%; background: #e8c547; transition: width 0.3s ease; }
 
     /* ---------- Gallery ---------- */
-    .gallery { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; }
+    .gallery { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem 0.15rem; }
     .gallery-track {
       flex: 1;
       display: flex;
@@ -148,7 +148,7 @@
     }
     .thumb-name { display: block; padding: 0.3rem; }
 
-    .library-footer { text-align: center; font-size: 0.75rem; color: #555; padding-bottom: 0.4rem; }
+    .library-footer { text-align: center; font-size: 0.75rem; line-height: 1; color: #555; padding: 0.1rem 0 0.2rem; }
 
     @media (max-width: 600px) {
       .viewer-hint { display: none; }
@@ -521,7 +521,8 @@ function loadSpecimen(index) {
     },
     xhr => {
       if (loadId === currentLoad && xhr.lengthComputable) {
-        $("loadingFill").style.width = (xhr.loaded / xhr.total * 90) + "%";
+        // compressed files can report more bytes loaded than the total, so never go past 100%
+        $("loadingFill").style.width = Math.min(xhr.loaded / xhr.total, 1) * 90 + "%";
       }
     },
     error => {
